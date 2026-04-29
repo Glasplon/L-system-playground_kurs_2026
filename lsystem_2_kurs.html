@@ -1,0 +1,147 @@
+
+<style>
+  #app { padding: 1rem 0; font-family: var(--font-mono); }
+  .controls { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 12px; margin-bottom: 1rem; }
+  .controls label { font-size: 13px; color: var(--color-text-secondary); white-space: nowrap; }
+  .controls span { font-size: 13px; font-weight: 500; min-width: 36px; text-align: right; }
+  .rule-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .rule-row input[type=text] { font-family: var(--font-mono); font-size: 13px; }
+  #axiom { font-family: var(--font-mono); font-size: 13px; }
+  canvas { display: block; width: 100%; border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); }
+  .section-label { font-size: 12px; color: var(--color-text-secondary); margin: 0.75rem 0 4px; }
+  .string-out { font-size: 11px; color: var(--color-text-tertiary); word-break: break-all; margin-top: 6px; white-space: normal; max-height: 40px; overflow: hidden; }
+</style>
+
+<div id="app">
+  <p class="section-label">axiom (starting string)</p>
+  <input type="text" id="axiom" value="F" style="width:100%; box-sizing:border-box;" />
+
+  <p class="section-label">rules (one per line, format: A=AB)</p>
+  <div id="rules-container">
+    <div class="rule-row"><input type="text" value="F=F[+F]F[-F]F" style="flex:1;" /></div>
+  </div>
+  <button id="add-rule" style="font-size:12px; margin-bottom:0.5rem;">+ add rule</button>
+
+  <div class="controls" style="margin-top:0.75rem;">
+    <label>iterations</label>
+    <input type="range" min="1" max="7" value="4" id="iter" step="1" />
+    <span id="iter-out">4</span>
+
+    <label>angle (°)</label>
+    <input type="range" min="5" max="90" value="25" id="angle" step="1" />
+    <span id="angle-out">25°</span>
+
+    <label>length</label>
+    <input type="range" min="2" max="30" value="8" id="len" step="1" />
+    <span id="len-out">8</span>
+  </div>
+
+  <canvas id="c" height="420"></canvas>
+  <div class="string-out" id="string-out"></div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+function getRules() {
+  const rows = document.querySelectorAll('#rules-container .rule-row input');
+  const rules = {};
+  rows.forEach(r => {
+    const parts = r.value.split('=');
+    if (parts.length === 2 && parts[0].trim()) {
+      rules[parts[0].trim()] = parts[1].trim();
+    }
+  });
+  return rules;
+}
+
+function generate(axiom, rules, n) {
+  let s = axiom;
+  for (let i = 0; i < n; i++) {
+    let next = '';
+    for (const ch of s) {
+      next += rules[ch] !== undefined ? rules[ch] : ch;
+    }
+    s = next;
+    if (s.length > 200000) break;
+  }
+  return s;
+}
+
+function draw() {
+  const axiom = document.getElementById('axiom').value.trim() || 'F';
+  const rules = getRules();
+  const n = parseInt(document.getElementById('iter').value);
+  const angleDeg = parseFloat(document.getElementById('angle').value);
+  const stepLen = parseFloat(document.getElementById('len').value);
+
+  const str = generate(axiom, rules, n);
+
+  const W = canvas.offsetWidth;
+  canvas.width = W;
+  canvas.height = 420;
+  ctx.clearRect(0, 0, W, 420);
+
+  const angleRad = angleDeg * Math.PI / 180;
+  let x = W / 2, y = 400;
+  let dir = -Math.PI / 2;
+  const stack = [];
+
+  const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  ctx.strokeStyle = isDark ? '#7fc97a' : '#2d6a2d';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+
+  for (const ch of str) {
+    if (ch === 'F' || ch === 'G') {
+      const nx = x + Math.cos(dir) * stepLen;
+      const ny = y + Math.sin(dir) * stepLen;
+      ctx.moveTo(x, y);
+      ctx.lineTo(nx, ny);
+      x = nx; y = ny;
+    } else if (ch === 'f') {
+      x += Math.cos(dir) * stepLen;
+      y += Math.sin(dir) * stepLen;
+    } else if (ch === '+') {
+      dir += angleRad;
+    } else if (ch === '-') {
+      dir -= angleRad;
+    } else if (ch === '[') {
+      stack.push({x, y, dir});
+    } else if (ch === ']') {
+      if (stack.length) ({ x, y, dir } = stack.pop());
+    } else if (ch === '|') {
+      dir += Math.PI;
+    }
+  }
+
+  ctx.stroke();
+
+  const preview = str.length > 120 ? str.slice(0, 120) + '…' : str;
+  document.getElementById('string-out').textContent = `step ${n}: "${preview}" (${str.length} chars)`;
+}
+
+function syncSlider(id, outId, suffix) {
+  const el = document.getElementById(id);
+  const out = document.getElementById(outId);
+  out.textContent = el.value + (suffix || '');
+  el.addEventListener('input', () => { out.textContent = el.value + (suffix || ''); draw(); });
+}
+syncSlider('iter', 'iter-out', '');
+syncSlider('angle', 'angle-out', '°');
+syncSlider('len', 'len-out', '');
+
+document.getElementById('axiom').addEventListener('input', draw);
+document.getElementById('rules-container').addEventListener('input', draw);
+document.getElementById('add-rule').addEventListener('click', () => {
+  const row = document.createElement('div');
+  row.className = 'rule-row';
+  row.innerHTML = '<input type="text" placeholder="e.g. A=AB" style="flex:1;" />';
+  document.getElementById('rules-container').appendChild(row);
+  row.querySelector('input').addEventListener('input', draw);
+  draw();
+});
+
+draw();
+</script>
